@@ -95,3 +95,7 @@ any scale.
 
 To change how he looks, edit the `BASE` rows in `js/sprites.js`. Each character
 is one pixel: `b` fur, `i` inner ear, `e` eye, `n` nose, `.` transparent.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
