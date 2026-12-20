@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cotton">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mochi Pomodoro</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23ffb3d1'/></svg>">
+</head>
+<body>
+<div class="bg-layer" id="bg-layer"></div>
+<div class="scanlines" id="scanlines"></div>
+
+<main class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <canvas id="brand-sprite" width="48" height="48" aria-hidden="true"></canvas>
+      <div class="brand-text">
+        <h1>Mochi Pomodoro</h1>
+        <p id="brand-sub">a cozy focus timer</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btn-theme" title="Cycle theme (T)" aria-label="Cycle theme">&#9680;</button>
+      <button class="icon-btn" id="btn-stats" title="Stats" aria-label="Stats">&#9632;&#9633;</button>
+      <button class="icon-btn" id="btn-settings" title="Settings (,)" aria-label="Settings">&#9881;</button>
+    </div>
+  </header>
+
+  <nav class="modes" id="modes" role="tablist">
+    <button class="mode" data-mode="focus" role="tab" aria-selected="true">Focus</button>
+    <button class="mode" data-mode="short" role="tab" aria-selected="false">Short Break</button>
+    <button class="mode" data-mode="long" role="tab" aria-selected="false">Long Break</button>
+  </nav>
+
+  <section class="card timer-card" id="timer-card">
+    <div class="stage">
+      <canvas id="stage-sprite" width="260" height="260" aria-label="Mochi the focus buddy"></canvas>
+      <div class="stage-zzz" id="stage-zzz" aria-hidden="true"><span>z</span><span>z</span><span>z</span></div>
+    </div>
+
+    <div class="timer-main">
+      <div class="phase-label" id="phase-label">Focus</div>
+      <canvas id="digits" class="digits" width="600" height="180" role="timer" aria-live="off"></canvas>
+      <div class="sr-only" id="sr-time" aria-live="polite"></div>
+
+      <div class="bar" id="bar" aria-hidden="true"></div>
+
+      <div class="rounds" id="rounds" aria-label="Rounds until long break"></div>
+
+      <div class="controls">
+        <button class="btn btn-primary" id="btn-start">Start</button>
+        <button class="btn" id="btn-reset" title="Reset (R)">Reset</button>
+        <button class="btn" id="btn-skip" title="Skip (S)">Skip</button>
+      </div>
+
+      <label class="task-row">
+        <span class="task-label">Working on</span>
+        <input id="task" type="text" maxlength="60" placeholder="type a task&hellip;" autocomplete="off">
+      </label>
+    </div>
+  </section>
+
+  <footer class="statline">
+    <span><b id="stat-today">0</b> sessions today</span>
+    <span><b id="stat-minutes">0</b> min focused</span>
+    <span><b id="stat-total">0</b> all time</span>
+    <span class="hint">space start &middot; r reset &middot; s skip &middot; t theme &middot; , settings</span>
+  </footer>
+</main>
+
+<!-- roaming desk buddy -->
+<div id="pet-layer" aria-hidden="false">
+  <div id="pet" class="pet" tabindex="0" role="button" aria-label="Mochi &ndash; hover to see time left">
+    <div id="pet-bubble" class="pet-bubble" role="status">
+      <canvas id="pet-clock" width="68" height="68"></canvas>
+      <div class="pet-bubble-text">
+        <div class="pb-phase" id="pb-phase">Focus</div>
+        <div class="pb-time" id="pb-time">25:00</div>
+        <div class="pb-note" id="pb-note">left</div>
+      </div>
+    </div>
+    <canvas id="pet-sprite" width="140" height="140"></canvas>
+    <div class="pet-shadow"></div>
+  </div>
+</div>
+
+<!-- settings -->
+<div class="overlay" id="overlay" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+    <div class="panel-head">
+      <h2 id="panel-title">Settings</h2>
+      <button class="icon-btn" id="btn-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="panel-body" id="panel-body">
+
+      <section class="group">
+        <h3>Timer</h3>
+        <div class="row" data-num="focusMin"><label>Focus length</label><div class="stepper"><button data-step="-1">&minus;</button><input type="number" min="1" max="180" id="set-focusMin"><span class="unit">min</span><button data-step="1">+</button></div></div>
+        <div class="row" data-num="shortMin"><label>Short break</label><div class="stepper"><button data-step="-1">&minus;</button><input type="number" min="1" max="90" id="set-shortMin"><span class="unit">min</span><button data-step="1">+</button></div></div>
+        <div class="row" data-num="longMin"><label>Long break</label><div class="stepper"><button data-step="-1">&minus;</button><input type="number" min="1" max="120" id="set-longMin"><span class="unit">min</span><button data-step="1">+</button></div></div>
+        <div class="row" data-num="roundsPerSet"><label>Rounds before long break</label><div class="stepper"><button data-step="-1">&minus;</button><input type="number" min="2" max="12" id="set-roundsPerSet"><span class="unit">x</span><button data-step="1">+</button></div></div>
+        <div class="row"><label for="set-autoBreak">Auto-start breaks</label><button class="switch" id="set-autoBreak" role="switch"></button></div>
+        <div class="row"><label for="set-autoFocus">Auto-start next focus</label><button class="switch" id="set-autoFocus" role="switch"></button></div>
+        <div class="row"><label for="set-keepAwakeTitle">Show countdown in tab title</label><button class="switch" id="set-keepAwakeTitle" role="switch"></button></div>
+      </section>
+
+      <section class="group">
+        <h3>Sound</h3>
+        <div class="row"><label for="set-sound">Alarm sound</label><button class="switch" id="set-sound" role="switch"></button></div>
+        <div class="row"><label for="set-alarm">Alarm style</label>
+          <select id="set-alarm">
+            <option value="chime">Chime</option>
+            <option value="arp">Arpeggio</option>
+            <option value="bell">Bell</option>
+            <option value="blip">Blip</option>
+          </select>
+        </div>
+        <div class="row"><label for="set-volume">Volume</label><input type="range" id="set-volume" min="0" max="100" step="5"><button class="btn btn-tiny" id="btn-test-sound">Test</button></div>
+        <div class="row"><label for="set-tick">Ticking while running</label><button class="switch" id="set-tick" role="switch"></button></div>
+      </section>
+
+      <section class="group">
+        <h3>Notifications</h3>
+        <div class="row"><label for="set-notify">Desktop notifications</label><button class="switch" id="set-notify" role="switch"></button></div>
+        <p class="note" id="notify-note"></p>
+      </section>
+
+      <section class="group">
+        <h3>Desk buddy</h3>
+        <div class="row"><label for="set-petOn">Show Mochi on screen</label><button class="switch" id="set-petOn" role="switch"></button></div>
+        <div class="row"><label for="set-petAlways">Keep him out while paused</label><button class="switch" id="set-petAlways" role="switch"></button></div>
+        <div class="row"><label for="set-petRoam">Let him wander</label><button class="switch" id="set-petRoam" role="switch"></button></div>
+        <div class="row"><label for="set-petClock">Pull out clock on hover</label><button class="switch" id="set-petClock" role="switch"></button></div>
+        <div class="row"><label for="set-petSize">Size</label><input type="range" id="set-petSize" min="3" max="9" step="1"></div>
+        <div class="row"><label for="set-petCorner">Hangs out on</label>
+          <select id="set-petCorner"><option value="left">bottom left</option><option value="right">bottom right</option></select>
+        </div>
+      </section>
+
+      <section class="group">
+        <h3>Look</h3>
+        <div class="row stack"><label>Theme</label><div class="swatches" id="swatches"></div></div>
+        <div class="row stack"><label>Cat colour</label><div class="swatches cats" id="cat-swatches"></div></div>
+        <div class="row"><label for="set-pattern">Background</label>
+          <select id="set-pattern"><option value="stars">Stars</option><option value="dots">Dots</option><option value="grid">Grid</option><option value="clouds">Clouds</option><option value="none">Plain</option></select>
+        </div>
+        <div class="row"><label for="set-scanlines">CRT scanlines</label><button class="switch" id="set-scanlines" role="switch"></button></div>
+        <div class="row"><label for="set-stageOn">Big Mochi in the card</label><button class="switch" id="set-stageOn" role="switch"></button></div>
+        <div class="row"><label for="set-reduceMotion">Reduce motion</label><button class="switch" id="set-reduceMotion" role="switch"></button></div>
+      </section>
+
+      <section class="group">
+        <h3>Data</h3>
+        <div class="row"><label>Reset everything</label><button class="btn btn-tiny danger" id="btn-reset-all">Restore defaults</button></div>
+        <div class="row"><label>Clear stats</label><button class="btn btn-tiny danger" id="btn-clear-stats">Clear</button></div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/pixelfont.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/themes.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/store.js"></script>
+<script src="js/pet.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
