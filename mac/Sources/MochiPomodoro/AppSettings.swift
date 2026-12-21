@@ -15,7 +15,7 @@ final class AppSettings: ObservableObject {
         "petPlace": "bottom", "petSide": "left", "petRange": "edge", "petDisplay": "main",
         "petHomeX": 0.03, "petFreeY": 0.5,
         "theme": "mocha", "catColor": "blue", "mascot": "cat",
-        "task": "",
+        "task": "", "dailyGoal": 4,
     ]
 
     @Published var focusMin: Int { didSet { d.set(focusMin, forKey: "focusMin") } }
@@ -57,6 +57,11 @@ final class AppSettings: ObservableObject {
     @Published var mascot: String { didSet { d.set(mascot, forKey: "mascot") } }
     @Published var task: String { didSet { d.set(task, forKey: "task") } }
 
+    /// Focus blocks a day you're aiming for; hitting it keeps your streak going.
+    @Published var dailyGoal: Int { didSet { d.set(dailyGoal, forKey: "dailyGoal") } }
+    @Published var streak: Int { didSet { d.set(streak, forKey: "streak") } }
+    @Published var lastGoalDate: String { didSet { d.set(lastGoalDate, forKey: "lastGoalDate") } }
+
     // stats
     @Published var statDate: String { didSet { d.set(statDate, forKey: "statDate") } }
     @Published var todayCount: Int { didSet { d.set(todayCount, forKey: "todayCount") } }
@@ -95,6 +100,9 @@ final class AppSettings: ObservableObject {
         catColor = d.string(forKey: "catColor") ?? "blue"
         mascot = d.string(forKey: "mascot") ?? "cat"
         task = d.string(forKey: "task") ?? ""
+        dailyGoal = max(1, d.integer(forKey: "dailyGoal"))
+        streak = d.integer(forKey: "streak")
+        lastGoalDate = d.string(forKey: "lastGoalDate") ?? ""
         statDate = d.string(forKey: "statDate") ?? ""
         todayCount = d.integer(forKey: "todayCount")
         todayMinutes = d.integer(forKey: "todayMinutes")
@@ -102,11 +110,18 @@ final class AppSettings: ObservableObject {
         rollStatsIfNewDay()
     }
 
-    private static func today() -> String {
+    private static func day(_ offset: Int = 0) -> String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
+        return f.string(from: Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date())
     }
+    private static func today() -> String { day() }
+
+    /// The streak as it stands now: it only counts if the goal was met today or yesterday.
+    var liveStreak: Int {
+        lastGoalDate == Self.day() || lastGoalDate == Self.day(-1) ? streak : 0
+    }
+    var goalMetToday: Bool { lastGoalDate == Self.day() }
 
     func rollStatsIfNewDay() {
         let t = Self.today()
@@ -118,6 +133,10 @@ final class AppSettings: ObservableObject {
         todayCount += 1
         todayMinutes += minutes
         totalCount += 1
+        if todayCount >= dailyGoal && lastGoalDate != Self.day() {
+            streak = lastGoalDate == Self.day(-1) ? streak + 1 : 1
+            lastGoalDate = Self.day()
+        }
     }
 
     func resetPetPosition() {
@@ -137,6 +156,7 @@ final class AppSettings: ObservableObject {
         hideOnStart = D["hideOnStart"] as! Bool; showOnFinish = D["showOnFinish"] as! Bool
         sound = D["sound"] as! Bool; alarm = D["alarm"] as! String; volume = D["volume"] as! Double
         tick = D["tick"] as! Bool; notify = D["notify"] as! Bool
+        dailyGoal = D["dailyGoal"] as! Int
         petOn = D["petOn"] as! Bool; petAlways = D["petAlways"] as! Bool; petRoam = D["petRoam"] as! Bool
         petClock = D["petClock"] as! Bool; petSize = D["petSize"] as! Double
         resetPetPosition()

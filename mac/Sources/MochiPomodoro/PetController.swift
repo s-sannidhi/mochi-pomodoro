@@ -62,6 +62,7 @@ struct BubbleView: View {
     @ObservedObject var model: PetModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var engine: PomodoroEngine
+    @ObservedObject var store: TaskStore
 
     var body: some View {
         if engine.isCheering && model.line == nil {
@@ -78,7 +79,8 @@ struct BubbleView: View {
         let theme = settings.themeValue
         let pal = theme.spritePalette(cat: settings.catColor)
         let phaseC = theme.phaseColor(engine.phase)
-        return HStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 10) {
             if model.line == nil {
                 DialView(fraction: engine.fraction, fill: phaseC, palette: pal, size: 45)
             }
@@ -95,6 +97,37 @@ struct BubbleView: View {
                         .font(monoFont(9)).tracking(1.2).foregroundStyle(theme.inkDimC)
                 }
             }
+          }
+          // the task he's helping with
+          if model.line == nil, let t = store.active {
+              let subject = store.subject(t.subjectID)
+              VStack(alignment: .leading, spacing: 3) {
+                  Rectangle().fill(theme.borderC.opacity(0.5)).frame(height: 2)
+                  HStack(spacing: 6) {
+                      Rectangle().fill(theme.subjectColor(subject)).frame(width: 7, height: 7)
+                      Text(subject?.name.uppercased() ?? "WORKING ON")
+                          .font(monoFont(8, .bold)).tracking(1.2).foregroundStyle(theme.inkDimC)
+                          .lineLimit(1)
+                  }
+                  .padding(.top, 3)
+                  Text(t.title).font(monoFont(11, .bold)).foregroundStyle(theme.inkC)
+                      .lineLimit(2)
+                      .fixedSize(horizontal: false, vertical: true)
+                  if let c = t.checklist {
+                      HStack(spacing: 6) {
+                          PixelBar(fraction: Double(c.done) / Double(c.total), fill: theme.subjectColor(subject ?? Subject(name: "", color: "teal")),
+                                   theme: theme, cells: 12, height: 5)
+                          Text("\(c.done)/\(c.total)").font(monoFont(9)).foregroundStyle(theme.inkDimC)
+                      }
+                      .padding(.top, 1)
+                  }
+                  if let d = t.due {
+                      Text("due " + Due.label(d)).font(monoFont(9))
+                          .foregroundStyle(Due.urgency(d) == .overdue ? Color(hex: theme.focus) : theme.inkDimC)
+                  }
+              }
+              .frame(width: 180, alignment: .leading)
+          }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -191,6 +224,7 @@ final class PetController {
 
     private let settings: AppSettings
     private let engine: PomodoroEngine
+    private let store: TaskStore
     private let model = PetModel()
     private let panel: PetPanel
     private let container: PetContainerView
@@ -220,9 +254,10 @@ final class PetController {
     private let snapDistance: CGFloat = 60
     private let nearbyRadius: CGFloat = 180
 
-    init(settings: AppSettings, engine: PomodoroEngine) {
+    init(settings: AppSettings, engine: PomodoroEngine, store: TaskStore) {
         self.settings = settings
         self.engine = engine
+        self.store = store
 
         panel = PetPanel(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120),
                          styleMask: [.borderless, .nonactivatingPanel],
@@ -248,7 +283,7 @@ final class PetController {
         bubble.hidesOnDeactivate = false
         bubble.ignoresMouseEvents = true      // never steals hover or clicks
         bubble.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        bubbleHost = NSHostingView(rootView: BubbleView(model: model, settings: settings, engine: engine))
+        bubbleHost = NSHostingView(rootView: BubbleView(model: model, settings: settings, engine: engine, store: store))
         bubble.contentView = bubbleHost
 
         container = PetContainerView(frame: panel.contentView!.bounds)
@@ -280,6 +315,11 @@ final class PetController {
         .receive(on: RunLoop.main)
         .sink { [weak self] in self?.goHome() }
         .store(in: &bag)
+
+        // the active task can change while the bubble is up; resize it to fit
+        store.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateBubble() }.store(in: &bag)
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.goHome() }.store(in: &bag)

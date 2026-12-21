@@ -50,6 +50,31 @@ struct PixelButtonStyle: ButtonStyle {
     }
 }
 
+/// Chunky segmented progress bar: filled cells on a dark track.
+struct PixelBar: View {
+    var fraction: Double
+    var fill: Color
+    var theme: Theme
+    var cells: Int = 12
+    var height: CGFloat = 8
+
+    var body: some View {
+        let f = max(0, min(1, fraction))
+        let done = f >= 1 ? cells : Int((f * Double(cells)).rounded(.down))
+        HStack(spacing: 1.5) {
+            ForEach(0..<cells, id: \.self) { i in
+                Rectangle().fill(i < done ? fill : theme.dotC)
+            }
+        }
+        .frame(height: height)
+        .padding(2)
+        .background(theme.bg2C)
+        .overlay(Rectangle().strokeBorder(theme.borderC, lineWidth: 1.5))
+        .accessibilityElement()
+        .accessibilityLabel("\(Int(f * 100)) percent")
+    }
+}
+
 /// Square on/off switch.
 struct PixelToggle: View {
     @Binding var isOn: Bool

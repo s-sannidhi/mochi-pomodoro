@@ -1,10 +1,14 @@
+import AppKit
 import SwiftUI
+
+enum Page: String { case timer, tasks }
 
 struct MainView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var engine: PomodoroEngine
+    @EnvironmentObject var store: TaskStore
     @State private var showSettings = false
-    @FocusState private var taskFocused: Bool
+    @AppStorage("page") private var page: Page = .timer
 
     private var theme: Theme { settings.themeValue }
     private var phaseC: Color { theme.phaseColor(engine.phase) }
@@ -12,21 +16,33 @@ struct MainView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            modeTabs
-            card
-            statline
+            if page == .timer {
+                VStack(alignment: .leading, spacing: 16) {
+                    modeTabs
+                    card
+                    statline
+                }
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            } else {
+                TasksPage()
+            }
         }
         .padding(.horizontal, 22)
         .padding(.top, 34)
         .padding(.bottom, 22)
-        .frame(minWidth: 520, minHeight: 600, alignment: .top)
+        .frame(minWidth: 760, maxWidth: .infinity, minHeight: 760, maxHeight: .infinity, alignment: .top)
         .background(theme.bgC)
         .foregroundStyle(theme.inkC)
         .font(mono)
         .focusable()
         .focusEffectDisabled()
-        .onKeyPress(.space) { engine.toggle(); return .handled }
+        .onKeyPress(.space) {
+            guard shortcutsLive else { return .ignored }
+            engine.toggle(); return .handled
+        }
         .onKeyPress(characters: .init(charactersIn: "rRsS123,")) { press in
+            guard shortcutsLive else { return .ignored }
             switch press.characters.lowercased() {
             case "r": engine.reset()
             case "s": engine.skip()
@@ -44,7 +60,17 @@ struct MainView: View {
                 .environmentObject(engine)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in showSettings = true }
+        .onReceive(NotificationCenter.default.publisher(for: .showPage)) { n in
+            if let p = n.object as? Page { page = p }
+        }
         .preferredColorScheme(theme.isDark ? .dark : .light)
+    }
+
+    /// Single-key shortcuts only work on the timer page, and never while
+    /// you're typing in a text field (the field gets every letter).
+    private var shortcutsLive: Bool {
+        guard page == .timer else { return false }
+        return !(NSApp.keyWindow?.firstResponder is NSText)
     }
 
     // MARK: pieces
@@ -57,6 +83,17 @@ struct MainView: View {
                 Text("a pomodoro timer").font(monoFont(10)).foregroundStyle(theme.inkDimC)
             }
             Spacer()
+            HStack(spacing: 8) {
+                ForEach([Page.timer, .tasks], id: \.self) { p in
+                    let on = page == p
+                    Button(p == .timer ? "Timer" : "Tasks") { page = p }
+                        .buttonStyle(PixelButtonStyle(fill: on ? theme.accentC : theme.panelC,
+                                                      ink: on ? theme.borderC : theme.inkC,
+                                                      border: theme.borderC, bold: on, padH: 14, padV: 8))
+                        .help(p == .timer ? "Timer (\u{2318}1)" : "Tasks (\u{2318}2)")
+                }
+            }
+            .padding(.trailing, 6)
             Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
                 .buttonStyle(PixelButtonStyle(fill: theme.panelC, ink: theme.inkC, border: theme.borderC, padH: 11, padV: 8))
                 .help("Settings (,)")
@@ -108,14 +145,7 @@ struct MainView: View {
 
             HStack(spacing: 10) {
                 Text("WORKING ON").font(monoFont(10)).tracking(1.4).foregroundStyle(theme.inkDimC)
-                TextField("", text: $settings.task, prompt: Text("type a task\u{2026}").foregroundStyle(theme.inkDimC))
-                    .textFieldStyle(.plain)
-                    .font(monoFont(12))
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(theme.bg2C)
-                    .overlay(Rectangle().strokeBorder(taskFocused ? theme.accentC : theme.borderC, lineWidth: 2))
-                    .focused($taskFocused)
-                    .onSubmit { taskFocused = false }
+                ActiveTaskPicker()
             }
         }
         .padding(20)
@@ -151,6 +181,39 @@ struct MainView: View {
     }
 
     private var statline: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            goalRow
+            statRow
+        }
+    }
+
+    /// Today's focus blocks against the daily goal, plus the streak.
+    private var goalRow: some View {
+        let goal = max(1, settings.dailyGoal)
+        let met = settings.todayCount >= goal
+        let gold = Color(hex: theme.accents["yellow"] ?? theme.accent)
+        return HStack(spacing: 10) {
+            Text("DAILY GOAL").font(monoFont(9, .bold)).tracking(1.4).foregroundStyle(theme.inkDimC)
+            PixelBar(fraction: Double(settings.todayCount) / Double(goal), fill: met ? gold : phaseC,
+                     theme: theme, cells: goal <= 12 ? goal * 2 : 24, height: 10)
+            Text(met ? "GOAL MET!" : "\(settings.todayCount)/\(goal)")
+                .font(monoFont(10, .bold)).tracking(1)
+                .foregroundStyle(met ? gold : theme.inkC)
+                .frame(minWidth: 64, alignment: .leading)
+            let streak = settings.liveStreak
+            if streak > 0 {
+                Text("\u{2605} \(streak) DAY\(streak == 1 ? "" : "S")")
+                    .font(monoFont(10, .bold)).tracking(1)
+                    .foregroundStyle(gold)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .overlay(Rectangle().strokeBorder(gold.opacity(0.7), lineWidth: 1.5))
+                    .help(settings.goalMetToday ? "Daily goal met \(streak) day\(streak == 1 ? "" : "s") in a row"
+                          : "Hit today's goal to keep your \(streak)-day streak")
+            }
+        }
+    }
+
+    private var statRow: some View {
         HStack(spacing: 18) {
             stat(settings.todayCount, "sessions today")
             stat(settings.todayMinutes, "min focused")
@@ -207,4 +270,5 @@ struct StageCat: View {
 
 extension Notification.Name {
     static let openSettings = Notification.Name("mochi.openSettings")
+    static let showPage = Notification.Name("mochi.showPage")
 }

@@ -28,6 +28,7 @@ struct SettingsView: View {
                         stepper("Short break", value: $settings.shortMin, range: 1...90, unit: "min")
                         stepper("Long break", value: $settings.longMin, range: 1...120, unit: "min")
                         stepper("Rounds before long break", value: $settings.roundsPerSet, range: 2...12, unit: "x")
+                        stepper("Daily goal", value: $settings.dailyGoal, range: 1...24, unit: "blocks")
                         toggle("Auto-start breaks", $settings.autoBreak)
                         toggle("Auto-start next focus", $settings.autoFocus)
                     }

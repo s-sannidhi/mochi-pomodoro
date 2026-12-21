@@ -9,6 +9,11 @@ There are two versions:
   laptop during focus, sips cocoa on breaks, cheers with a sign when the phase
   changes, and shows the time left when you hover him. Click him to bring the
   window back. There are 12 mascots to choose from, plus Catppuccin themes.
+  It also has a **Tasks** page: subjects to group work, a To do / Working on /
+  Done board with drag and drop, due dates, notes with `[ ]` checklists, and
+  progress bars everywhere. Pick an active task and Mochi shows it when you
+  hover him; finished focus blocks are logged on it. A daily focus goal keeps
+  a streak going.
 - **The web version** (repo root): the original browser build, described below.
 
 ## Mac app

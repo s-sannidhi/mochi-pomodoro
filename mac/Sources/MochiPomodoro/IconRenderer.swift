@@ -82,9 +82,23 @@ enum PreviewRenderer {
         let engine = PomodoroEngine(settings: settings)
         let quiet = PetModel()
         let cheer = PetModel(); cheer.line = "NICE!"
+        // sample tasks in a throwaway file, never the real one
+        let sample = TaskStore(fileURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mochi-preview-\(UUID()).json"))
+        let calc = sample.addSubject("Calculus", color: "blue")
+        let cs = sample.addSubject("CS 314", color: "mauve")
+        let today = Calendar.current.startOfDay(for: Date())
+        let hw = sample.addTask("Problem set 7: integration by parts", subject: calc.id, due: today)
+        sample.addTask("Read chapter 5", subject: calc.id, due: Calendar.current.date(byAdding: .day, value: 3, to: today))
+        sample.addTask("Linked list lab", subject: cs.id, due: Calendar.current.date(byAdding: .day, value: -1, to: today))
+        sample.addTask("Email TA about regrade", subject: cs.id, status: .done)
+        sample.addTask("Laundry")
+        sample.activate(hw.id)
+        sample.logFocus(minutes: 25)
+        let empty = TaskStore(fileURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mochi-preview-\(UUID()).json"))
         let bubbles = HStack(alignment: .bottom, spacing: 18) {
-            BubbleView(model: quiet, settings: settings, engine: engine)
-            BubbleView(model: cheer, settings: settings, engine: engine)
+            BubbleView(model: quiet, settings: settings, engine: engine, store: sample)
+            BubbleView(model: quiet, settings: settings, engine: engine, store: empty)
+            BubbleView(model: cheer, settings: settings, engine: engine, store: sample)
             ForEach([Phase.short, .focus], id: \.self) { ph in
                 VStack(spacing: -4) {
                     PhaseSign(phase: ph, age: 2, theme: settings.themeValue).fixedSize()
@@ -95,6 +109,15 @@ enum PreviewRenderer {
         .padding(20)
         .background(settings.themeValue.bgC)
         save(bubbles, "\(dir)/bubble.png")
+
+        let board = TasksPage()
+            .environmentObject(settings)
+            .environmentObject(sample)
+            .padding(20)
+            .frame(width: 900, height: 600)
+            .background(settings.themeValue.bgC)
+            .foregroundStyle(settings.themeValue.inkC)
+        save(board, "\(dir)/tasks.png")
 
         let furs = HStack(spacing: 10) {
             ForEach(Theme.catColors, id: \.self) { c in

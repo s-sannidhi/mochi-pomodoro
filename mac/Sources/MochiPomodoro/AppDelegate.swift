@@ -24,14 +24,16 @@ enum Notifier {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let settings = AppSettings()
     lazy var engine = PomodoroEngine(settings: settings)
+    let store = TaskStore()
     private var window: NSWindow!
     private var pet: PetController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
+        migrateOldTask()
 
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 660),
-                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 720),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -40,13 +42,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         window.contentView = NSHostingView(rootView: MainView()
             .environmentObject(settings)
-            .environmentObject(engine))
-        window.setContentSize(window.contentView!.fittingSize)
+            .environmentObject(engine)
+            .environmentObject(store))
+        let minSize = NSSize(width: 804, height: 780)
+        window.contentMinSize = minSize
+        window.setContentSize(NSSize(width: 940, height: 790))
         window.center()
-        window.setFrameAutosaveName("MochiMain")
+        window.setFrameAutosaveName("MochiMainWindow")
+        // a frame saved by an older, smaller layout would clip the timer page
+        let content = window.contentRect(forFrameRect: window.frame).size
+        if content.width < minSize.width || content.height < minSize.height {
+            window.setContentSize(NSSize(width: max(content.width, minSize.width), height: max(content.height, minSize.height)))
+        }
         window.makeKeyAndOrderFront(nil)
 
-        pet = PetController(settings: settings, engine: engine)
+        pet = PetController(settings: settings, engine: engine, store: store)
         pet.onClick = { [weak self] in self?.showMainWindow() }
 
         engine.onStarted = { [weak self] _ in
@@ -58,8 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         engine.onFinished = { [weak self] finished, autoNext in
             guard let self else { return }
             let wasFocus = finished == .focus
+            if wasFocus { self.store.logFocus(minutes: self.settings.focusMin) }
             if self.settings.notify {
-                let task = self.settings.task.trimmingCharacters(in: .whitespaces)
+                let task = self.store.active?.title ?? ""
                 Notifier.post(
                     title: wasFocus ? "Focus done" : "Break over",
                     body: wasFocus ? (task.isEmpty ? "Time for a break." : "Nice work on \(task).") : "Back to it when you're ready.")
@@ -69,6 +80,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if settings.notify { Notifier.requestPermission() }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { store.saveNow() }
+
+    /// Before tasks existed there was a free-text "working on" field; turn it into a task.
+    private func migrateOldTask() {
+        let old = settings.task.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !old.isEmpty else { return }
+        if store.tasks.isEmpty && old.count > 1 {
+            let t = store.addTask(old, status: .doing)
+            store.activate(t.id)
+        }
+        settings.task = ""
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -86,6 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func toggleTimer() { engine.toggle() }
     @objc private func resetTimer() { engine.reset() }
     @objc private func skipTimer() { engine.skip() }
+    @objc private func showTimerPage() { showPage(.timer) }
+    @objc private func showTasksPage() { showPage(.tasks) }
+    private func showPage(_ p: Page) {
+        showMainWindow()
+        NotificationCenter.default.post(name: .showPage, object: p)
+    }
     @objc private func openSettings() {
         showMainWindow()
         NotificationCenter.default.post(name: .openSettings, object: nil)
@@ -128,6 +158,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         timer.addItem(withTitle: "Show Window", action: #selector(showMainWindow), keyEquivalent: "0").target = self
         timerItem.submenu = timer
         main.addItem(timerItem)
+
+        let viewItem = NSMenuItem()
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Timer", action: #selector(showTimerPage), keyEquivalent: "1").target = self
+        view.addItem(withTitle: "Tasks", action: #selector(showTasksPage), keyEquivalent: "2").target = self
+        viewItem.submenu = view
+        main.addItem(viewItem)
 
         let windowItem = NSMenuItem()
         let win = NSMenu(title: "Window")
