@@ -140,10 +140,17 @@ final class TaskStore: ObservableObject {
         return t
     }
 
+    /// Fires when a task is ticked off (Mochi cheers).
+    let didComplete = PassthroughSubject<TaskItem, Never>()
+    /// Fires when a task is added from quick capture.
+    let didCapture = PassthroughSubject<TaskItem, Never>()
+
     func update(_ t: TaskItem) {
         guard let i = tasks.firstIndex(where: { $0.id == t.id }) else { return }
         var t = t
-        if t.status == .done && tasks[i].status != .done { t.completed = Date() }
+        let finishing = t.status == .done && tasks[i].status != .done
+        defer { if finishing { didComplete.send(t) } }
+        if finishing { t.completed = Date() }
         if t.status != .done { t.completed = nil }
         tasks[i] = t
         if t.status == .done && activeID == t.id { activeID = nil }
@@ -223,6 +230,11 @@ final class TaskStore: ObservableObject {
     func setDue(_ id: UUID, _ day: Date?) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[i].due = day.map(Self.day)
+    }
+
+    /// Open tasks whose due date has passed.
+    var overdue: [TaskItem] {
+        tasks.filter { t in t.status != .done && (t.due.map { Self.day($0) < Self.today } ?? false) }
     }
 
     func clearDone() {

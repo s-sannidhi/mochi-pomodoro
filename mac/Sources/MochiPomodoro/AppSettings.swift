@@ -16,6 +16,8 @@ final class AppSettings: ObservableObject {
         "petHomeX": 0.03, "petFreeY": 0.5,
         "theme": "mocha", "catColor": "blue", "mascot": "cat",
         "task": "", "dailyGoal": 4,
+        "captureKey": "opt-space", "petReact": true,
+        "remindMorning": true, "morningAt": 540, "remindEvening": true, "eveningAt": 1200,
     ]
 
     @Published var focusMin: Int { didSet { d.set(focusMin, forKey: "focusMin") } }
@@ -59,6 +61,16 @@ final class AppSettings: ObservableObject {
 
     /// Focus blocks a day you're aiming for; hitting it keeps your streak going.
     @Published var dailyGoal: Int { didSet { d.set(dailyGoal, forKey: "dailyGoal") } }
+    /// Global quick-capture shortcut (see HotKey.choices), or "off".
+    @Published var captureKey: String { didSet { d.set(captureKey, forKey: "captureKey") } }
+    /// Cheer when you finish things, worry when things are overdue.
+    @Published var petReact: Bool { didSet { d.set(petReact, forKey: "petReact") } }
+    /// Morning summary and an evening heads-up for tomorrow; times are minutes after midnight.
+    @Published var remindMorning: Bool { didSet { d.set(remindMorning, forKey: "remindMorning") } }
+    @Published var morningAt: Int { didSet { d.set(morningAt, forKey: "morningAt") } }
+    @Published var remindEvening: Bool { didSet { d.set(remindEvening, forKey: "remindEvening") } }
+    @Published var eveningAt: Int { didSet { d.set(eveningAt, forKey: "eveningAt") } }
+
     @Published var streak: Int { didSet { d.set(streak, forKey: "streak") } }
     @Published var lastGoalDate: String { didSet { d.set(lastGoalDate, forKey: "lastGoalDate") } }
 
@@ -101,6 +113,12 @@ final class AppSettings: ObservableObject {
         mascot = d.string(forKey: "mascot") ?? "cat"
         task = d.string(forKey: "task") ?? ""
         dailyGoal = max(1, d.integer(forKey: "dailyGoal"))
+        captureKey = d.string(forKey: "captureKey") ?? "opt-space"
+        petReact = d.bool(forKey: "petReact")
+        remindMorning = d.bool(forKey: "remindMorning")
+        morningAt = d.integer(forKey: "morningAt")
+        remindEvening = d.bool(forKey: "remindEvening")
+        eveningAt = d.integer(forKey: "eveningAt")
         streak = d.integer(forKey: "streak")
         lastGoalDate = d.string(forKey: "lastGoalDate") ?? ""
         statDate = d.string(forKey: "statDate") ?? ""
@@ -157,6 +175,9 @@ final class AppSettings: ObservableObject {
         sound = D["sound"] as! Bool; alarm = D["alarm"] as! String; volume = D["volume"] as! Double
         tick = D["tick"] as! Bool; notify = D["notify"] as! Bool
         dailyGoal = D["dailyGoal"] as! Int
+        captureKey = D["captureKey"] as! String; petReact = D["petReact"] as! Bool
+        remindMorning = D["remindMorning"] as! Bool; morningAt = D["morningAt"] as! Int
+        remindEvening = D["remindEvening"] as! Bool; eveningAt = D["eveningAt"] as! Int
         petOn = D["petOn"] as! Bool; petAlways = D["petAlways"] as! Bool; petRoam = D["petRoam"] as! Bool
         petClock = D["petClock"] as! Bool; petSize = D["petSize"] as! Double
         resetPetPosition()

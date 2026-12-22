@@ -98,6 +98,7 @@ struct TodayView: View {
     private func rows(_ items: [TaskItem]) -> some View {
         ForEach(items) { t in
             TaskRow(task: t) { editing = t.id }
+                .id("\(t.status)-\(t.id)")
                 .draggable(t.id.uuidString)
         }
     }

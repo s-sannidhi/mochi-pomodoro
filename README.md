@@ -1,19 +1,27 @@
-# Mochi Pomodoro
+# Mochi
 
-A pixel-art pomodoro timer with a desk buddy.
+A productivity app for your Mac with a pixel-art desk buddy.
 
 There are two versions:
 
-- **`mac/`**: a native macOS app (Swift, AppKit + SwiftUI). The window hides
-  when a session starts and Mochi sits on your desktop instead. He works at his
-  laptop during focus, sips cocoa on breaks, cheers with a sign when the phase
-  changes, and shows the time left when you hover him. Click him to bring the
-  window back. There are 12 mascots to choose from, plus Catppuccin themes.
-  It also has a **Tasks** page: subjects to group work, a To do / Working on /
-  Done board with drag and drop, due dates, notes with `[ ]` checklists, and
-  progress bars everywhere. Pick an active task and Mochi shows it when you
-  hover him; finished focus blocks are logged on it. A daily focus goal keeps
-  a streak going.
+- **`mac/`**: the native macOS app (Swift, AppKit + SwiftUI). One sidebar holds
+  everything:
+  - **Today**: what's overdue, due today, planned and done today, plus an
+    "Up next" list. Unfinished plans carry over to the next day.
+  - **Tasks**: subjects to group work, with Table, Board and Calendar views,
+    due dates, notes with `[ ]` checklists, and progress bars.
+  - **Focus**: a pomodoro timer with a daily goal and a streak. Pick the task
+    you're working on and finished blocks are logged on it.
+  - **Quick capture**: press `⌥ Space` in any app to add a task. Type
+    `#subject` to file it and `@tomorrow`, `@fri` or `@12/5` for a due date.
+  - **Reminders**: a morning summary of what's due and an evening heads-up
+    for tomorrow.
+
+  Mochi lives on your desktop. He works at his laptop during focus, sips cocoa
+  on breaks, cheers when you finish a task, sweats when something is overdue,
+  and shows the time and your current task when you hover him. Click him for a
+  menu to start or pause, switch tasks, tick off what you're on, or open the
+  window. There are 12 mascots to choose from, plus Catppuccin themes.
 - **The web version** (repo root): the original browser build, described below.
 
 ## Mac app

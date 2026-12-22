@@ -82,6 +82,7 @@ enum PreviewRenderer {
         let engine = PomodoroEngine(settings: settings)
         let quiet = PetModel()
         let cheer = PetModel(); cheer.line = "NICE!"
+        let sign = PetModel(); sign.sign = "GOOD JOB!"; sign.signAt = Date().addingTimeInterval(-2)
         // sample tasks in a throwaway file, never the real one
         let sample = TaskStore(fileURL: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mochi-preview-\(UUID()).json"))
         let calc = sample.addSubject("Calculus", color: "blue")
@@ -99,6 +100,7 @@ enum PreviewRenderer {
             BubbleView(model: quiet, settings: settings, engine: engine, store: sample)
             BubbleView(model: quiet, settings: settings, engine: engine, store: empty)
             BubbleView(model: cheer, settings: settings, engine: engine, store: sample)
+            BubbleView(model: sign, settings: settings, engine: engine, store: sample)
             ForEach([Phase.short, .focus], id: \.self) { ph in
                 VStack(spacing: -4) {
                     PhaseSign(phase: ph, age: 2, theme: settings.themeValue).fixedSize()
@@ -110,7 +112,7 @@ enum PreviewRenderer {
         .background(settings.themeValue.bgC)
         save(bubbles, "\(dir)/bubble.png")
 
-        let board = TasksPage()
+        let board = Workspace(filter: .all, mode: .constant(.table), editing: .constant(nil))
             .environmentObject(settings)
             .environmentObject(sample)
             .padding(20)
@@ -118,6 +120,18 @@ enum PreviewRenderer {
             .background(settings.themeValue.bgC)
             .foregroundStyle(settings.themeValue.inkC)
         save(board, "\(dir)/tasks.png")
+
+        let focus = HStack(spacing: 0) {
+            AppSidebar(page: .constant(.focus), openSettings: {})
+                .frame(width: 224).background(settings.themeValue.bg2C)
+            FocusPage().padding(.horizontal, 36).padding(.top, 38)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .environmentObject(settings).environmentObject(engine).environmentObject(sample)
+        .frame(width: 980, height: 800)
+        .background(settings.themeValue.bgC)
+        .foregroundStyle(settings.themeValue.inkC)
+        save(focus, "\(dir)/focus.png")
 
         let furs = HStack(spacing: 10) {
             ForEach(Theme.catColors, id: \.self) { c in

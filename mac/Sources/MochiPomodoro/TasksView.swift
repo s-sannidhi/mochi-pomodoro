@@ -160,44 +160,45 @@ struct OptionPicker<Label: View>: View {
 
 enum TaskViewMode: String { case table, board, calendar }
 
-// MARK: - page
+// MARK: - sidebar
 
-struct TasksPage: View {
-    @EnvironmentObject var settings: AppSettings
-    @EnvironmentObject var store: TaskStore
-    @State private var filter: TaskFilter = .today
-    @State private var editing: UUID?
-    @AppStorage("tasksView") private var mode: TaskViewMode = .table
+/// Where the main window is: the focus timer or one of the task lists.
+enum AppPage: Hashable, RawRepresentable {
+    case focus
+    case tasks(TaskFilter)
 
-    private var theme: Theme { settings.themeValue }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            SubjectSidebar(filter: $filter)
-                .frame(width: 210)
-            Rectangle().fill(theme.lineC).frame(width: 1)
-            Workspace(filter: filter, mode: $mode, editing: $editing)
-                .padding(.leading, 28).padding(.trailing, 6)
-        }
-        .sheet(item: Binding(get: { editing.map(EditID.init) }, set: { editing = $0?.id })) { e in
-            TaskDetailView(taskID: e.id) { editing = nil }
-                .environmentObject(settings)
-                .environmentObject(store)
-        }
-        .onChange(of: store.subjects) { _, subs in
-            if case .subject(let id) = filter, !subs.contains(where: { $0.id == id }) { filter = .all }
+    init?(rawValue: String) {
+        switch rawValue {
+        case "focus", "timer": self = .focus
+        case "today", "tasks": self = .tasks(.today)
+        case "all": self = .tasks(.all)
+        case "dueSoon": self = .tasks(.dueSoon)
+        case "unsorted": self = .tasks(.unsorted)
+        default:
+            guard rawValue.hasPrefix("subject:"), let id = UUID(uuidString: String(rawValue.dropFirst(8))) else { return nil }
+            self = .tasks(.subject(id))
         }
     }
 
-    private struct EditID: Identifiable { let id: UUID }
+    var rawValue: String {
+        switch self {
+        case .focus: return "focus"
+        case .tasks(.today): return "today"
+        case .tasks(.all): return "all"
+        case .tasks(.dueSoon): return "dueSoon"
+        case .tasks(.unsorted): return "unsorted"
+        case .tasks(.subject(let id)): return "subject:\(id.uuidString)"
+        }
+    }
 }
 
-// MARK: - sidebar
-
-struct SubjectSidebar: View {
+/// The one sidebar: Mochi, focus, task lists, subjects, settings.
+struct AppSidebar: View {
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var engine: PomodoroEngine
     @EnvironmentObject var store: TaskStore
-    @Binding var filter: TaskFilter
+    @Binding var page: AppPage
+    var openSettings: () -> Void
     @State private var adding = false
     @State private var newName = ""
     @State private var renaming: UUID?
@@ -208,6 +209,32 @@ struct SubjectSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
+            // brand
+            HStack(spacing: 9) {
+                SpriteView(mascot: settings.mascot, pose: .idle, palette: theme.spritePalette(cat: settings.catColor), scale: 1)
+                    .frame(width: 22, height: 20)
+                Text("Mochi").font(ui(14, .semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 8).padding(.bottom, 10)
+
+            Button { NotificationCenter.default.post(name: .quickCapture, object: nil) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus.circle.fill").font(.system(size: 13)).foregroundStyle(theme.accentC).frame(width: 16)
+                    Text("New task").font(ui(13))
+                    Spacer(minLength: 4)
+                    if let k = HotKey.choice(settings.captureKey) {
+                        Text(k.label).font(ui(10.5)).foregroundStyle(theme.inkDimC.opacity(0.8))
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SidebarRowStyle(theme: theme))
+            .help("Add a task from anywhere")
+            .padding(.bottom, 8)
+
+            focusRow
             row(.today, "Today", icon: "sun.max", count: open { store.isToday($0) })
             row(.all, "All tasks", icon: "tray.full", count: open { _ in true })
             row(.dueSoon, "Due soon", icon: "calendar", count: open(isDueSoon))
@@ -258,10 +285,52 @@ struct SubjectSidebar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(8)
             }
+            Button(action: openSettings) {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape").font(.system(size: 12)).foregroundStyle(theme.inkDimC).frame(width: 16)
+                    Text("Settings").font(ui(13))
+                    Spacer()
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SidebarRowStyle(theme: theme))
+            .help("Settings (\u{2318},)")
         }
-        .padding(.trailing, 14)
-        .padding(.top, 4)
+        .padding(.horizontal, 10)
+        .padding(.top, 42)          // clear the window buttons
+        .padding(.bottom, 12)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var filter: TaskFilter? {
+        if case .tasks(let f) = page { return f }
+        return nil
+    }
+
+    /// Focus, with the time left while a block is going.
+    private var focusRow: some View {
+        let on = page == .focus
+        let live = engine.isRunning || engine.remaining < engine.length(engine.phase)
+        return Button { page = .focus } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "timer").font(.system(size: 12)).foregroundStyle(theme.inkDimC).frame(width: 16)
+                Text("Focus").font(ui(13, on ? .semibold : .regular))
+                Spacer(minLength: 4)
+                if live {
+                    HStack(spacing: 4) {
+                        if !engine.isRunning { Image(systemName: "pause.fill").font(.system(size: 7)) }
+                        Text(PomodoroEngine.format(engine.remaining)).font(ui(11, .medium)).monospacedDigit()
+                    }
+                    .foregroundStyle(theme.phaseColor(engine.phase))
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 5).fill(on ? theme.hoverC.opacity(1.8) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SidebarRowStyle(theme: theme))
+        .help("Focus timer (\u{2318}1)")
     }
 
     private func startAdding() { adding = true; newName = ""; fieldFocused = true }
@@ -277,7 +346,7 @@ struct SubjectSidebar: View {
 
     private func row(_ f: TaskFilter, _ title: String, icon: String, count: Int) -> some View {
         let on = filter == f
-        return Button { filter = f } label: {
+        return Button { page = .tasks(f) } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon).font(.system(size: 12)).foregroundStyle(theme.inkDimC).frame(width: 16)
                 Text(title).font(ui(13, on ? .semibold : .regular)).lineLimit(1)
@@ -295,7 +364,7 @@ struct SubjectSidebar: View {
         let on = filter == .subject(s.id)
         let p = store.progress { $0.subjectID == s.id }
         let c = theme.subjectColor(s)
-        return Button { filter = .subject(s.id) } label: {
+        return Button { page = .tasks(.subject(s.id)) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 3).fill(c.opacity(0.85)).frame(width: 12, height: 12).frame(width: 16)
@@ -348,7 +417,7 @@ struct SubjectSidebar: View {
         guard !name.isEmpty else { return }
         let color = Theme.subjectColors[store.subjects.count % Theme.subjectColors.count]
         let s = store.addSubject(name, color: color)
-        filter = .subject(s.id)
+        page = .tasks(.subject(s.id))
     }
 
     private func commitRename(_ s: Subject) {
@@ -616,6 +685,7 @@ struct TaskTable: View {
         if open {
             ForEach(items) { t in
                 TaskRow(task: t) { editing = t.id }
+                    .id("\(s)-\(t.id)")    // rows that change group must not reuse the old view
                     .draggable(t.id.uuidString)
             }
             NewRow(prompt: "New", theme: theme) { newTask($0, s) }
@@ -833,6 +903,7 @@ struct TaskBoard: View {
                 LazyVStack(spacing: 7) {
                     ForEach(items) { t in
                         TaskCard(task: t) { editing = t.id }
+                            .id("\(t.status)-\(t.id)")
                             .draggable(t.id.uuidString)
                     }
                     NewRow(prompt: "New", theme: theme) { newTask($0, status) }
@@ -1159,20 +1230,20 @@ struct ActiveTaskPicker: View {
         Button { open.toggle() } label: {
             HStack(spacing: 8) {
                 if let t = store.active {
-                    Rectangle().fill(theme.subjectColor(store.subject(t.subjectID))).frame(width: 8, height: 8)
-                    Text(t.title).font(monoFont(12)).lineLimit(1)
-                    if let s = store.subject(t.subjectID) {
-                        Text(s.name.lowercased()).font(monoFont(10)).foregroundStyle(theme.inkDimC).lineLimit(1)
-                    }
+                    let s = store.subject(t.subjectID)
+                    Circle().fill(theme.subjectColor(s)).frame(width: 7, height: 7)
+                    Text(t.title).font(ui(13, .medium)).lineLimit(1)
+                    if let s { Pill(text: s.name, color: theme.subjectColor(s), theme: theme) }
                 } else {
-                    Text("pick a task\u{2026}").font(monoFont(12)).foregroundStyle(theme.inkDimC)
+                    Text("Pick a task\u{2026}").font(ui(13)).foregroundStyle(theme.inkDimC)
                 }
                 Spacer(minLength: 4)
-                Text("\u{25be}").font(monoFont(11)).foregroundStyle(theme.inkDimC)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(theme.inkDimC)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(theme.bg2C)
-            .overlay(Rectangle().strokeBorder(open ? theme.accentC : theme.borderC, lineWidth: 2))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7).fill(theme.hoverC))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(open ? theme.accentC.opacity(0.7) : theme.lineC, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1182,11 +1253,11 @@ struct ActiveTaskPicker: View {
     private var list: some View {
         let doing = store.tasks(.doing)
         let todo = store.tasks(.todo)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("+").font(monoFont(13, .bold)).foregroundStyle(theme.accentC)
-                TextField("", text: $draft, prompt: Text("new task, starts now").foregroundStyle(theme.inkDimC))
-                    .textFieldStyle(.plain).font(monoFont(12))
+                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accentC)
+                TextField("", text: $draft, prompt: Text("New task, start it now").foregroundStyle(theme.inkDimC))
+                    .textFieldStyle(.plain).font(ui(13))
                     .focused($focused)
                     .onSubmit {
                         let s = draft.trimmingCharacters(in: .whitespaces)
@@ -1196,54 +1267,53 @@ struct ActiveTaskPicker: View {
                         draft = ""; open = false
                     }
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(theme.bg2C)
-            .overlay(Rectangle().strokeBorder(theme.borderC, lineWidth: 2))
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 6).fill(theme.hoverC))
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     if !doing.isEmpty { section("Working on", doing) }
                     if !todo.isEmpty { section("To do", todo) }
                     if doing.isEmpty && todo.isEmpty {
-                        Text("no open tasks yet").font(monoFont(10)).foregroundStyle(theme.inkDimC).padding(8)
+                        Text("No open tasks yet").font(ui(12)).foregroundStyle(theme.inkDimC).padding(8)
                     }
                 }
             }
             .frame(maxHeight: 300)
 
             if store.activeID != nil {
-                Button("stop working on this") { store.activate(nil); open = false }
-                    .buttonStyle(.plain).font(monoFont(10)).foregroundStyle(theme.inkDimC)
-                    .padding(.horizontal, 4)
+                Button { store.activate(nil); open = false } label: {
+                    Label("Stop working on this", systemImage: "stop.circle").font(ui(12)).foregroundStyle(theme.inkDimC)
+                }
+                .buttonStyle(GhostButtonStyle(theme: theme))
             }
         }
-        .padding(10)
+        .padding(8)
         .frame(width: 340)
         .background(theme.panelC)
         .foregroundStyle(theme.inkC)
     }
 
     private func section(_ name: String, _ items: [TaskItem]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name.uppercased()).font(monoFont(9, .bold)).tracking(1.4).foregroundStyle(theme.inkDimC)
-                .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).font(ui(11, .semibold)).foregroundStyle(theme.inkDimC)
+                .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 2)
             ForEach(items) { t in
                 let on = store.activeID == t.id
                 Button { store.activate(t.id); open = false } label: {
                     HStack(spacing: 8) {
-                        Rectangle().fill(theme.subjectColor(store.subject(t.subjectID))).frame(width: 8, height: 8)
-                        Text(t.title).font(monoFont(11, on ? .bold : .regular)).lineLimit(1)
+                        Circle().fill(theme.subjectColor(store.subject(t.subjectID))).frame(width: 7, height: 7)
+                        Text(t.title).font(ui(13, on ? .semibold : .regular)).lineLimit(1)
                         Spacer(minLength: 4)
                         if let d = t.due {
-                            Text(Due.label(d)).font(monoFont(9))
+                            Text(Due.label(d).capitalized).font(ui(11))
                                 .foregroundStyle(Due.urgency(d) == .overdue ? Color(hex: theme.focus) : theme.inkDimC)
                         }
+                        if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.inkDimC) }
                     }
-                    .padding(.horizontal, 6).padding(.vertical, 6)
-                    .background(on ? theme.panel2C : .clear)
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GhostButtonStyle(theme: theme))
             }
         }
     }

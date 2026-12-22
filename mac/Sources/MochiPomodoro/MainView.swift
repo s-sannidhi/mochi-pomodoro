@@ -1,55 +1,52 @@
 import AppKit
 import SwiftUI
 
-enum Page: String { case timer, tasks }
-
+/// The main window: one sidebar, and either the focus timer or a task list.
 struct MainView: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var engine: PomodoroEngine
     @EnvironmentObject var store: TaskStore
     @State private var showSettings = false
-    @AppStorage("page") private var page: Page = .timer
+    @State private var editing: UUID?
+    @AppStorage("appPage") private var page: AppPage = .tasks(.today)
+    @AppStorage("tasksView") private var mode: TaskViewMode = .table
 
     private var theme: Theme { settings.themeValue }
-    private var phaseC: Color { theme.phaseColor(engine.phase) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            if page == .timer {
-                VStack(alignment: .leading, spacing: 16) {
-                    modeTabs
-                    card
-                    statline
+        HStack(spacing: 0) {
+            AppSidebar(page: $page, openSettings: { showSettings = true })
+                .frame(width: 224)
+                .background(theme.bg2C)
+            Rectangle().fill(theme.lineC).frame(width: 1)
+            Group {
+                switch page {
+                case .focus:
+                    FocusPage()
+                case .tasks(let f):
+                    Workspace(filter: f, mode: $mode, editing: $editing)
                 }
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-            } else {
-                TasksPage()
             }
+            .padding(.leading, 36).padding(.trailing, 30)
+            .padding(.top, 38).padding(.bottom, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 34)
-        .padding(.bottom, 22)
-        .frame(minWidth: 760, maxWidth: .infinity, minHeight: 760, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
+        .frame(minWidth: 780, maxWidth: .infinity, minHeight: 720, maxHeight: .infinity, alignment: .top)
         .background(theme.bgC)
         .foregroundStyle(theme.inkC)
-        .font(mono)
+        .font(ui(13))
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.space) {
             guard shortcutsLive else { return .ignored }
             engine.toggle(); return .handled
         }
-        .onKeyPress(characters: .init(charactersIn: "rRsS123,")) { press in
+        .onKeyPress(characters: .init(charactersIn: "rRsS")) { press in
             guard shortcutsLive else { return .ignored }
             switch press.characters.lowercased() {
             case "r": engine.reset()
             case "s": engine.skip()
-            case "1": engine.setPhase(.focus)
-            case "2": engine.setPhase(.short)
-            case "3": engine.setPhase(.long)
-            case ",": showSettings = true
             default: return .ignored
             }
             return .handled
@@ -59,182 +56,204 @@ struct MainView: View {
                 .environmentObject(settings)
                 .environmentObject(engine)
         }
+        .sheet(item: Binding(get: { editing.map(EditID.init) }, set: { editing = $0?.id })) { e in
+            TaskDetailView(taskID: e.id) { editing = nil }
+                .environmentObject(settings)
+                .environmentObject(store)
+        }
+        .onChange(of: store.subjects) { _, subs in
+            if case .tasks(.subject(let id)) = page, !subs.contains(where: { $0.id == id }) { page = .tasks(.all) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .openSettings)) { _ in showSettings = true }
         .onReceive(NotificationCenter.default.publisher(for: .showPage)) { n in
-            if let p = n.object as? Page { page = p }
+            if let p = n.object as? AppPage { page = p }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openTask)) { n in
+            if let id = n.object as? UUID { editing = id }
         }
         .preferredColorScheme(theme.isDark ? .dark : .light)
     }
 
-    /// Single-key shortcuts only work on the timer page, and never while
+    /// Single-key shortcuts only work on the focus page, and never while
     /// you're typing in a text field (the field gets every letter).
     private var shortcutsLive: Bool {
-        guard page == .timer else { return false }
+        guard page == .focus else { return false }
         return !(NSApp.keyWindow?.firstResponder is NSText)
     }
 
-    // MARK: pieces
+    private struct EditID: Identifiable { let id: UUID }
+}
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            SpriteView(mascot: settings.mascot, pose: .idle, palette: theme.spritePalette(cat: settings.catColor), scale: 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("MOCHI").font(monoFont(14, .bold)).tracking(2)
-                Text("a pomodoro timer").font(monoFont(10)).foregroundStyle(theme.inkDimC)
+// MARK: - Focus page
+
+struct FocusPage: View {
+    @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var engine: PomodoroEngine
+    @EnvironmentObject var store: TaskStore
+
+    private var theme: Theme { settings.themeValue }
+    private var phaseC: Color { theme.phaseColor(engine.phase) }
+    private var gold: Color { Color(hex: theme.accents["yellow"] ?? theme.accent) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "timer").font(.system(size: 22)).foregroundStyle(theme.inkDimC)
+                Text("Focus").font(ui(28, .bold))
+                Spacer()
             }
-            Spacer()
-            HStack(spacing: 8) {
-                ForEach([Page.timer, .tasks], id: \.self) { p in
-                    let on = page == p
-                    Button(p == .timer ? "Timer" : "Tasks") { page = p }
-                        .buttonStyle(PixelButtonStyle(fill: on ? theme.accentC : theme.panelC,
-                                                      ink: on ? theme.borderC : theme.inkC,
-                                                      border: theme.borderC, bold: on, padH: 14, padV: 8))
-                        .help(p == .timer ? "Timer (\u{2318}1)" : "Tasks (\u{2318}2)")
-                }
+            .padding(.top, 4)
+            goalLine.padding(.top, 8)
+
+            VStack(spacing: 14) {
+                card
+                stats
             }
-            .padding(.trailing, 6)
-            Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
-                .buttonStyle(PixelButtonStyle(fill: theme.panelC, ink: theme.inkC, border: theme.borderC, padH: 11, padV: 8))
-                .help("Settings (,)")
+            .frame(maxWidth: 540)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 20)
+            Spacer(minLength: 0)
         }
     }
 
-    private var modeTabs: some View {
-        HStack(spacing: 8) {
-            ForEach([Phase.focus, .short, .long], id: \.self) { p in
-                let on = engine.phase == p
-                Button { engine.setPhase(p) } label: {
-                    Text(p.title).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PixelButtonStyle(fill: on ? theme.phaseColor(p) : theme.panelC,
-                                              ink: on ? theme.borderC : theme.inkC,
-                                              border: theme.borderC, bold: on, padV: 10))
+    /// Today's blocks against the daily goal, plus the streak.
+    private var goalLine: some View {
+        let goal = max(1, settings.dailyGoal)
+        let met = settings.todayCount >= goal
+        let streak = settings.liveStreak
+        return HStack(spacing: 10) {
+            SlimBar(fraction: Double(settings.todayCount) / Double(goal), color: met ? gold : phaseC, theme: theme, height: 5)
+                .frame(width: 160)
+            Text(met ? "Daily goal met \u{2014} nice." : "\(settings.todayCount) of \(goal) blocks today")
+                .font(ui(12)).foregroundStyle(theme.inkDimC)
+            if streak > 0 {
+                Pill(text: "\u{2605} \(streak)-day streak", color: gold, theme: theme)
+                    .help(settings.goalMetToday ? "Daily goal met \(streak) day\(streak == 1 ? "" : "s") in a row"
+                          : "Hit today's goal to keep your \(streak)-day streak")
             }
+            Spacer()
         }
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Spacer()
-                StageCat()
-                Spacer()
+        VStack(spacing: 16) {
+            phasePicker
+            StageCat(scale: 5)
+            VStack(spacing: 10) {
+                Text(PomodoroEngine.format(engine.remaining))
+                    .font(.system(size: 76, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(phaseC)
+                    .contentTransition(.numericText())
+                SlimBar(fraction: 1 - engine.fraction, color: phaseC, theme: theme, height: 6)
+                    .frame(maxWidth: 360)
+                rounds
             }
-            .padding(.bottom, 2)
-
-            Text(engine.phase.title.uppercased())
-                .font(monoFont(11, .bold)).tracking(3)
-                .foregroundStyle(phaseC)
-
-            PixelText(text: PomodoroEngine.format(engine.remaining), scale: 11,
-                      color: phaseC, shadow: engine.isRunning ? theme.borderC : nil)
-
-            progressBar
-            rounds
-
-            HStack(spacing: 10) {
-                Button(engine.isRunning ? "Pause" : (engine.remaining <= 0 ? "Next" : "Start")) { engine.toggle() }
-                    .buttonStyle(PixelButtonStyle(fill: phaseC, ink: theme.borderC, border: theme.borderC, bold: true, padH: 30))
-                Button("Reset") { engine.reset() }
-                    .buttonStyle(PixelButtonStyle(fill: theme.panel2C, ink: theme.inkC, border: theme.borderC))
-                Button("Skip") { engine.skip() }
-                    .buttonStyle(PixelButtonStyle(fill: theme.panel2C, ink: theme.inkC, border: theme.borderC))
-            }
-            .padding(.top, 2)
-
-            HStack(spacing: 10) {
-                Text("WORKING ON").font(monoFont(10)).tracking(1.4).foregroundStyle(theme.inkDimC)
+            controls
+            Rectangle().fill(theme.lineC).frame(height: 1)
+            HStack(spacing: 12) {
+                Text("Working on").font(ui(12)).foregroundStyle(theme.inkDimC)
                 ActiveTaskPicker()
             }
         }
-        .padding(20)
-        .pixelBox(theme.panelC, theme.borderC, drop: 6)
+        .padding(22)
+        .background(RoundedRectangle(cornerRadius: 14).fill(theme.bg2C))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(theme.lineC, lineWidth: 1))
     }
 
-    private var progressBar: some View {
-        let cells = 36
-        let done = Int(((1 - engine.fraction) * Double(cells)).rounded())
-        return HStack(spacing: 2) {
-            ForEach(0..<cells, id: \.self) { i in
-                Rectangle().fill(i < done ? phaseC : theme.dotC)
+    /// Focus / Short break / Long break, as a soft segmented control.
+    private var phasePicker: some View {
+        HStack(spacing: 2) {
+            ForEach([Phase.focus, .short, .long], id: \.self) { p in
+                let on = engine.phase == p
+                Button { engine.setPhase(p) } label: {
+                    Text(p.title)
+                        .font(ui(12.5, on ? .semibold : .regular))
+                        .foregroundStyle(on ? theme.inkC : theme.inkDimC)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.phaseColor(p).opacity(theme.isDark ? 0.26 : 0.2) : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .frame(height: 10)
         .padding(3)
-        .background(theme.bg2C)
-        .overlay(Rectangle().strokeBorder(theme.borderC, lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 8).fill(theme.hoverC))
+        .frame(maxWidth: 380)
     }
 
     private var rounds: some View {
         HStack(spacing: 6) {
             ForEach(0..<settings.roundsPerSet, id: \.self) { i in
-                Rectangle()
-                    .fill(i < engine.completedInSet ? phaseC : theme.dotC)
-                    .frame(width: 12, height: 12)
-                    .overlay(Rectangle().strokeBorder(theme.borderC, lineWidth: 2))
+                Circle()
+                    .fill(i < engine.completedInSet ? phaseC : theme.inkC.opacity(0.12))
+                    .frame(width: 7, height: 7)
             }
-            Text("\(engine.completedInSet)/\(settings.roundsPerSet) TO LONG BREAK")
-                .font(monoFont(9)).tracking(1).foregroundStyle(theme.inkDimC)
-                .padding(.leading, 6)
+            Text("\(engine.completedInSet) of \(settings.roundsPerSet) until a long break")
+                .font(ui(11)).foregroundStyle(theme.inkDimC)
+                .padding(.leading, 4)
         }
     }
 
-    private var statline: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            goalRow
-            statRow
-        }
-    }
-
-    /// Today's focus blocks against the daily goal, plus the streak.
-    private var goalRow: some View {
-        let goal = max(1, settings.dailyGoal)
-        let met = settings.todayCount >= goal
-        let gold = Color(hex: theme.accents["yellow"] ?? theme.accent)
-        return HStack(spacing: 10) {
-            Text("DAILY GOAL").font(monoFont(9, .bold)).tracking(1.4).foregroundStyle(theme.inkDimC)
-            PixelBar(fraction: Double(settings.todayCount) / Double(goal), fill: met ? gold : phaseC,
-                     theme: theme, cells: goal <= 12 ? goal * 2 : 24, height: 10)
-            Text(met ? "GOAL MET!" : "\(settings.todayCount)/\(goal)")
-                .font(monoFont(10, .bold)).tracking(1)
-                .foregroundStyle(met ? gold : theme.inkC)
-                .frame(minWidth: 64, alignment: .leading)
-            let streak = settings.liveStreak
-            if streak > 0 {
-                Text("\u{2605} \(streak) DAY\(streak == 1 ? "" : "S")")
-                    .font(monoFont(10, .bold)).tracking(1)
-                    .foregroundStyle(gold)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .overlay(Rectangle().strokeBorder(gold.opacity(0.7), lineWidth: 1.5))
-                    .help(settings.goalMetToday ? "Daily goal met \(streak) day\(streak == 1 ? "" : "s") in a row"
-                          : "Hit today's goal to keep your \(streak)-day streak")
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Button { engine.toggle() } label: {
+                Label(engine.isRunning ? "Pause" : (engine.remaining <= 0 ? "Next" : "Start"),
+                      systemImage: engine.isRunning ? "pause.fill" : "play.fill")
+                    .font(ui(13.5, .semibold))
+                    .foregroundStyle(theme.isDark ? theme.borderC : .white)
+                    .frame(width: 120)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(phaseC))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("Start / pause (space)")
+            softButton("Reset", "arrow.counterclockwise", help: "Reset (R)") { engine.reset() }
+            softButton("Skip", "forward.end.fill", help: "Skip (S)") { engine.skip() }
         }
     }
 
-    private var statRow: some View {
-        HStack(spacing: 18) {
-            stat(settings.todayCount, "sessions today")
-            stat(settings.todayMinutes, "min focused")
-            stat(settings.totalCount, "all time")
-            Spacer()
-            Text("space \u{b7} r \u{b7} s \u{b7} ,").font(monoFont(9)).foregroundStyle(theme.inkDimC.opacity(0.7))
+    private func softButton(_ title: String, _ icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(ui(13))
+                .foregroundStyle(theme.inkC)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 8).fill(theme.hoverC))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.lineC, lineWidth: 1))
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
-    private func stat(_ n: Int, _ label: String) -> some View {
-        HStack(spacing: 6) {
-            Text("\(n)").font(monoFont(12, .bold))
-            Text(label.uppercased()).font(monoFont(9)).tracking(1).foregroundStyle(theme.inkDimC)
+    private var stats: some View {
+        HStack(spacing: 0) {
+            stat("\(settings.todayCount)", "blocks today")
+            stat("\(settings.todayMinutes)", "minutes focused")
+            stat("\(store.tasks.filter { $0.completed.map { TaskStore.day($0) == TaskStore.today } ?? false }.count)", "tasks done today")
+            stat("\(settings.totalCount)", "blocks all time")
         }
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(theme.lineC, lineWidth: 1))
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(ui(18, .semibold)).monospacedDigit()
+            Text(label).font(ui(11)).foregroundStyle(theme.inkDimC)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// The big cat in the card: blinks, bobs, naps on breaks, cheers on finish.
+/// The big pet on the focus card: blinks, bobs, sips cocoa on breaks, cheers on finish.
 struct StageCat: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var engine: PomodoroEngine
+    var scale: CGFloat = 6
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
@@ -252,18 +271,18 @@ struct StageCat: View {
                 : sin(t * (onBreak ? 1.6 : 2.6)) * 2.2
             let theme = settings.themeValue
             SpriteView(mascot: settings.mascot, pose: pose, palette: theme.spritePalette(cat: settings.catColor),
-                       scale: 6)
+                       scale: scale)
                 .offset(y: bob.rounded())
-                .frame(height: CGFloat(Sprite.H) * 6)
+                .frame(height: CGFloat(Sprite.H) * scale)
                 .overlay(alignment: .top) {
                     if cheering {
                         PhaseSign(phase: engine.announcePhase, age: engine.announceAge, theme: theme)
                             .fixedSize()
-                            .scaleEffect(0.9, anchor: .bottom)
-                            .offset(y: -44)
+                            .scaleEffect(0.8, anchor: .bottom)
+                            .offset(y: -40)
                     }
                 }
-                .padding(.top, 26)
+                .padding(.top, 18)
         }
     }
 }
@@ -271,4 +290,6 @@ struct StageCat: View {
 extension Notification.Name {
     static let openSettings = Notification.Name("mochi.openSettings")
     static let showPage = Notification.Name("mochi.showPage")
+    static let quickCapture = Notification.Name("mochi.quickCapture")
+    static let openTask = Notification.Name("mochi.openTask")
 }
