@@ -18,21 +18,7 @@ enum IconRenderer {
         let pal = theme.spritePalette(cat: "blue")
 
         for (name, px) in specs {
-            let size = CGFloat(px)
-            let raw = size * 0.70 / CGFloat(Sprite.W)
-            let scale = px >= 64 ? floor(raw) : raw
-            let view = ZStack {
-                RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                    .fill(theme.bgC)
-                    .overlay(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                        .strokeBorder(theme.panel2C, lineWidth: max(1, size * 0.02)))
-                    .padding(size * 0.08)
-                SpriteView(mascot: "cat", pose: .idle, palette: pal, scale: scale)
-                    .offset(y: size * 0.02)
-            }
-            .frame(width: size, height: size)
-
-            let r = ImageRenderer(content: view)
+            let r = ImageRenderer(content: AppIconView(size: CGFloat(px), theme: theme, palette: pal))
             r.scale = 1
             guard let cg = r.cgImage else { continue }
             let rep = NSBitmapImageRep(cgImage: cg)
@@ -40,6 +26,70 @@ enum IconRenderer {
                 try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
             }
         }
+    }
+}
+
+/// The app icon: a soft gradient tile in the macOS icon grid, a checklist card,
+/// and Mochi cheering in front of it. Small sizes drop the card so he stays readable.
+struct AppIconView: View {
+    var size: CGFloat
+    var theme: Theme
+    var palette: [Character: Color]
+    var variant = 0
+
+    var body: some View {
+        let body = size * 824 / 1024
+        let radius = body * 0.2237
+        let detailed = size >= 64
+        let tile = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let top = variant == 1 ? "#b4befe" : "#f5c2e7"
+        let bottom = variant == 1 ? "#cba6f7" : "#cba6f7"
+        ZStack {
+            tile
+                .fill(LinearGradient(colors: [Color(hex: top), Color(hex: bottom)], startPoint: .top, endPoint: .bottom))
+                .overlay(tile.fill(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .center)))
+                .overlay(tile.strokeBorder(.white.opacity(0.25), lineWidth: max(0.5, size * 0.004)))
+                .frame(width: body, height: body)
+                .shadow(color: .black.opacity(0.28), radius: size * 0.018, y: size * 0.01)
+
+            if detailed { card.offset(x: body * 0.16, y: -body * 0.17) }
+
+            let raw = (detailed ? body * 0.56 : body * 0.84) / CGFloat(Sprite.W)
+            let scale = size >= 64 ? floor(raw) : raw
+            SpriteView(mascot: "cat", pose: detailed ? .armsUp : .idle, palette: palette, scale: scale)
+                .shadow(color: .black.opacity(detailed ? 0.18 : 0), radius: size * 0.01, y: size * 0.006)
+                .offset(x: detailed ? -body * 0.15 : 0, y: detailed ? body * 0.2 : body * 0.03)
+        }
+        .frame(width: size, height: size)
+    }
+
+    /// A little to-do card: two ticked rows, one open.
+    private var card: some View {
+        let w = size * 0.42, h = size * 0.46
+        let green = Color(hex: theme.accents["green"] ?? "#a6e3a1")
+        let ink = Color(hex: "#4c4f69")
+        return VStack(alignment: .leading, spacing: h * 0.11) {
+            ForEach(0..<3, id: \.self) { i in
+                HStack(spacing: w * 0.08) {
+                    ZStack {
+                        if i < 2 {
+                            Circle().fill(green)
+                            Image(systemName: "checkmark").font(.system(size: w * 0.1, weight: .black)).foregroundStyle(.white)
+                        } else {
+                            Circle().strokeBorder(ink.opacity(0.35), lineWidth: w * 0.025)
+                        }
+                    }
+                    .frame(width: w * 0.17, height: w * 0.17)
+                    Capsule().fill(ink.opacity(i < 2 ? 0.18 : 0.32))
+                        .frame(width: w * (i == 1 ? 0.42 : 0.55), height: w * 0.065)
+                }
+            }
+        }
+        .padding(w * 0.13)
+        .frame(width: w, height: h, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: w * 0.12, style: .continuous).fill(Color(hex: "#fdfcff")))
+        .shadow(color: Color(hex: "#4c4f69").opacity(0.25), radius: size * 0.02, y: size * 0.012)
+        .rotationEffect(.degrees(6))
     }
 }
 
@@ -65,6 +115,26 @@ enum PreviewRenderer {
         .padding(20)
         .background(theme.bgC)
         save(sheet, "\(dir)/mascots.png")
+
+        let pal = theme.spritePalette(cat: "blue")
+        let icons = VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 20) {
+                AppIconView(size: 512, theme: theme, palette: pal, variant: 0)
+                AppIconView(size: 512, theme: theme, palette: pal, variant: 1)
+            }
+            HStack(alignment: .bottom, spacing: 20) {
+                ForEach([256, 128, 64, 32, 16], id: \.self) { px in
+                    AppIconView(size: CGFloat(px), theme: theme, palette: pal, variant: 0)
+                }
+            }
+        }
+        .padding(24)
+        .background(Color(hex: "#e6e9ef"))
+        let r = ImageRenderer(content: icons)
+        r.scale = 1
+        if let cg = r.cgImage, let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+            try? data.write(to: URL(fileURLWithPath: "\(dir)/icons.png"))
+        }
 
         let dials = HStack(spacing: 18) {
             ForEach([1.0, 0.75, 0.4, 0.1], id: \.self) { f in
