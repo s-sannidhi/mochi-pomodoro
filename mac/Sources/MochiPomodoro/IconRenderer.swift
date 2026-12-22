@@ -63,9 +63,11 @@ struct AppIconView: View {
         .frame(width: size, height: size)
     }
 
+    private var card: some View { Self.card(w: size * 0.42, theme: theme) }
+
     /// A little to-do card: two ticked rows, one open.
-    private var card: some View {
-        let w = size * 0.42, h = size * 0.46
+    static func card(w: CGFloat, theme: Theme, shadow: Bool = true) -> some View {
+        let size = w / 0.42, h = w * 0.46 / 0.42
         let green = Color(hex: theme.accents["green"] ?? "#a6e3a1")
         let ink = Color(hex: "#4c4f69")
         return VStack(alignment: .leading, spacing: h * 0.11) {
@@ -88,9 +90,118 @@ struct AppIconView: View {
         .padding(w * 0.13)
         .frame(width: w, height: h, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: w * 0.12, style: .continuous).fill(Color(hex: "#fdfcff")))
-        .shadow(color: Color(hex: "#4c4f69").opacity(0.25), radius: size * 0.02, y: size * 0.012)
+        .shadow(color: Color(hex: "#4c4f69").opacity(shadow ? 0.25 : 0), radius: size * 0.02, y: size * 0.012)
         .rotationEffect(.degrees(6))
     }
+}
+
+/// Writes a layered Icon Composer icon (`AppIcon.icon`): the gradient lives in
+/// icon.json as the fill, the card and Mochi are separate transparent layers.
+/// macOS builds its default, dark, clear and tinted looks from these layers.
+enum LayeredIcon {
+    @MainActor
+    static func render(to dir: String) {
+        let fm = FileManager.default
+        let assets = (dir as NSString).appendingPathComponent("Assets")
+        try? fm.removeItem(atPath: dir)
+        try? fm.createDirectory(atPath: assets, withIntermediateDirectories: true)
+        let theme = Theme.named("mocha")
+        let pal = theme.spritePalette(cat: "blue")
+        let side: CGFloat = 1024
+
+        let card = AppIconView.card(w: side * 0.52, theme: theme, shadow: false)
+            .offset(x: side * 0.16, y: -side * 0.17)
+            .frame(width: side, height: side)
+        let scale = floor(side * 0.56 / CGFloat(Sprite.W))
+        let cat = SpriteView(mascot: "cat", pose: .armsUp, palette: pal, scale: scale)
+            .offset(x: -side * 0.15, y: side * 0.2)
+            .frame(width: side, height: side)
+
+        // tinted looks keep only lightness, so this Mochi is near-white with a
+        // firm outline: he reads as a bright shape on the tint
+        var mono = pal
+        for (k, hex) in ["b": "#f6f6fa", "B": "#f6f6fa", "W": "#ffffff", "w": "#ffffff", "d": "#cfcfdb",
+                         "o": "#5c5c6e", "e": "#24242c", "k": "#24242c", "i": "#e2e2ea", "p": "#e2e2ea", "n": "#9a9aa8"] {
+            mono[Character(k)] = Color(hex: hex)
+        }
+        let catMono = SpriteView(mascot: "cat", pose: .armsUp, palette: mono, scale: scale)
+            .offset(x: -side * 0.15, y: side * 0.2)
+            .frame(width: side, height: side)
+
+        save(card, (assets as NSString).appendingPathComponent("card.png"))
+        save(cat, (assets as NSString).appendingPathComponent("mochi.png"))
+        save(catMono, (assets as NSString).appendingPathComponent("mochi-tinted.png"))
+        try? json.write(toFile: (dir as NSString).appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
+    }
+
+    @MainActor
+    private static func save<V: View>(_ v: V, _ path: String) {
+        let r = ImageRenderer(content: v)
+        r.scale = 1
+        guard let cg = r.cgImage,
+              let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// Pink to mauve fill; the card is glass, Mochi stays solid so his pixels stay crisp.
+    static let json = """
+    {
+      "fill" : {
+        "linear-gradient" : [
+          "srgb:0.96078,0.76078,0.90588,1.00000",
+          "srgb:0.79608,0.65098,0.96863,1.00000"
+        ]
+      },
+      "groups" : [
+        {
+          "layers" : [
+            {
+              "glass" : false,
+              "image-name-specializations" : [
+                {
+                  "value" : "mochi.png"
+                },
+                {
+                  "appearance" : "tinted",
+                  "value" : "mochi-tinted.png"
+                }
+              ],
+              "name" : "mochi"
+            }
+          ],
+          "shadow" : {
+            "kind" : "neutral",
+            "opacity" : 0.5
+          },
+          "translucency" : {
+            "enabled" : false,
+            "value" : 0.5
+          }
+        },
+        {
+          "layers" : [
+            {
+              "glass" : true,
+              "image-name" : "card.png",
+              "name" : "card"
+            }
+          ],
+          "shadow" : {
+            "kind" : "neutral",
+            "opacity" : 0.5
+          },
+          "translucency" : {
+            "enabled" : true,
+            "value" : 0.3
+          }
+        }
+      ],
+      "supported-platforms" : {
+        "squares" : "shared"
+      }
+    }
+
+    """
 }
 
 /// Dev aid: `Mochi --render-preview <dir>` writes a contact sheet of every

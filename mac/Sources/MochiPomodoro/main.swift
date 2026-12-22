@@ -1,6 +1,10 @@
 import AppKit
 
 // build.sh calls the binary once with this flag to draw the app icon.
+if let i = CommandLine.arguments.firstIndex(of: "--render-icon-layers"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated { LayeredIcon.render(to: CommandLine.arguments[i + 1]) }
+    exit(0)
+}
 if let i = CommandLine.arguments.firstIndex(of: "--render-icon"), i + 1 < CommandLine.arguments.count {
     let dir = CommandLine.arguments[i + 1]
     MainActor.assumeIsolated { IconRenderer.render(to: dir) }
