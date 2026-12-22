@@ -26,6 +26,8 @@ struct TaskItem: Identifiable, Codable, Equatable {
     var subjectID: UUID?
     var status: TaskStatus = .todo
     var due: Date?
+    /// The day you planned to work on it ("Today" list). Unfinished plans roll over.
+    var planned: Date?
     var notes: String = ""
     var created = Date()
     var completed: Date?
@@ -192,6 +194,35 @@ final class TaskStore: ObservableObject {
     func progress(_ keep: (TaskItem) -> Bool) -> (done: Int, total: Int) {
         let list = tasks.filter(keep)
         return (list.filter { $0.status == .done }.count, list.count)
+    }
+
+    // MARK: today
+
+    static func day(_ d: Date) -> Date { Calendar.current.startOfDay(for: d) }
+    static var today: Date { day(Date()) }
+
+    /// Planned for today, or planned earlier and still not done.
+    func isPlanned(_ t: TaskItem) -> Bool {
+        guard let p = t.planned, t.status != .done else { return false }
+        return Self.day(p) <= Self.today
+    }
+
+    /// Everything that belongs on the Today list: overdue, due today, planned,
+    /// or finished today.
+    func isToday(_ t: TaskItem) -> Bool {
+        if t.status == .done { return t.completed.map { Self.day($0) == Self.today } ?? false }
+        if let d = t.due, Self.day(d) <= Self.today { return true }
+        return isPlanned(t)
+    }
+
+    func plan(_ id: UUID, _ on: Bool) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].planned = on ? Self.today : nil
+    }
+
+    func setDue(_ id: UUID, _ day: Date?) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].due = day.map(Self.day)
     }
 
     func clearDone() {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Which tasks the board shows.
 enum TaskFilter: Hashable {
-    case all, dueSoon, unsorted
+    case today, all, dueSoon, unsorted
     case subject(UUID)
 }
 
@@ -158,14 +158,14 @@ struct OptionPicker<Label: View>: View {
     }
 }
 
-enum TaskViewMode: String { case table, board }
+enum TaskViewMode: String { case table, board, calendar }
 
 // MARK: - page
 
 struct TasksPage: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var store: TaskStore
-    @State private var filter: TaskFilter = .all
+    @State private var filter: TaskFilter = .today
     @State private var editing: UUID?
     @AppStorage("tasksView") private var mode: TaskViewMode = .table
 
@@ -208,6 +208,7 @@ struct SubjectSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
+            row(.today, "Today", icon: "sun.max", count: open { store.isToday($0) })
             row(.all, "All tasks", icon: "tray.full", count: open { _ in true })
             row(.dueSoon, "Due soon", icon: "calendar", count: open(isDueSoon))
             if store.tasks.contains(where: { $0.subjectID == nil }) && !store.subjects.isEmpty {
@@ -388,6 +389,7 @@ struct Workspace: View {
 
     private var title: String {
         switch filter {
+        case .today: return "Today"
         case .all: return "All tasks"
         case .dueSoon: return "Due soon"
         case .unsorted: return "No subject"
@@ -397,6 +399,7 @@ struct Workspace: View {
 
     private var icon: String {
         switch filter {
+        case .today: return "sun.max"
         case .all: return "tray.full"
         case .dueSoon: return "calendar"
         case .unsorted: return "questionmark.square.dashed"
@@ -406,6 +409,7 @@ struct Workspace: View {
 
     func keep(_ t: TaskItem) -> Bool {
         switch filter {
+        case .today: return store.isToday(t)
         case .all: return true
         case .dueSoon: return t.due.map { Due.urgency($0) != .later } ?? false
         case .unsorted: return t.subjectID == nil
@@ -419,7 +423,8 @@ struct Workspace: View {
         var due: Date? = nil
         if case .subject(let id) = filter { subject = id }
         if filter == .dueSoon { due = Calendar.current.startOfDay(for: Date()) }
-        store.addTask(title, subject: subject, status: status, due: due)
+        let t = store.addTask(title, subject: subject, status: status, due: due)
+        if filter == .today { store.plan(t.id, true) }
     }
 
     var body: some View {
@@ -433,6 +438,11 @@ struct Workspace: View {
                     Image(systemName: icon).font(.system(size: 22)).foregroundStyle(theme.inkDimC)
                 }
                 Text(title).font(ui(28, .bold)).lineLimit(1)
+                if filter == .today {
+                    Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                        .font(ui(14)).foregroundStyle(theme.inkDimC)
+                        .padding(.top, 6)
+                }
                 Spacer()
             }
             .padding(.top, 4)
@@ -443,10 +453,10 @@ struct Workspace: View {
                 if p.total > 0 {
                     SlimBar(fraction: Double(p.done) / Double(p.total), color: Color(hex: theme.short), theme: theme, height: 5)
                         .frame(width: 160)
-                    Text(p.done == p.total ? "All done \u{2014} nice." : "\(p.done) of \(p.total) done")
+                    Text(p.done == p.total ? "All done \u{2014} nice." : "\(p.done) of \(p.total) done\(filter == .today ? " today" : "")")
                         .font(ui(12)).foregroundStyle(theme.inkDimC)
                 } else {
-                    Text("No tasks yet").font(ui(12)).foregroundStyle(theme.inkDimC)
+                    Text(filter == .today ? "Nothing on today yet" : "No tasks yet").font(ui(12)).foregroundStyle(theme.inkDimC)
                 }
                 Spacer()
             }
@@ -454,8 +464,13 @@ struct Workspace: View {
 
             // view tabs
             HStack(spacing: 2) {
-                tab(.table, "Table", "tablecells")
-                tab(.board, "Board", "rectangle.split.3x1")
+                if filter == .today {
+                    tabLabel("My day", "sun.max", on: true)
+                } else {
+                    tab(.table, "Table", "tablecells")
+                    tab(.board, "Board", "rectangle.split.3x1")
+                    tab(.calendar, "Calendar", "calendar")
+                }
                 Spacer()
                 Button { newTask("Untitled", .todo); editing = store.tasks.last?.id } label: {
                     HStack(spacing: 4) {
@@ -474,14 +489,31 @@ struct Workspace: View {
             Rectangle().fill(theme.lineC).frame(height: 1)
 
             Group {
-                if mode == .table {
+                if filter == .today {
+                    TodayView(newTask: newTask, editing: $editing)
+                } else if mode == .table {
                     TaskTable(keep: keep, newTask: newTask, editing: $editing)
-                } else {
+                } else if mode == .board {
                     TaskBoard(keep: keep, newTask: newTask, editing: $editing)
+                } else {
+                    TaskCalendar(keep: keep, filter: filter, editing: $editing)
                 }
             }
             .padding(.top, 10)
         }
+    }
+
+    private func tabLabel(_ name: String, _ symbol: String, on: Bool) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 11))
+                Text(name).font(ui(13, on ? .semibold : .regular))
+            }
+            .foregroundStyle(on ? theme.inkC : theme.inkDimC)
+            .padding(.horizontal, 6)
+            Rectangle().fill(on ? theme.inkC : .clear).frame(height: 2)
+        }
+        .fixedSize()
     }
 
     private func tab(_ m: TaskViewMode, _ name: String, _ symbol: String) -> some View {
@@ -623,7 +655,21 @@ struct TaskRow: View {
                 if !task.notes.isEmpty {
                     Image(systemName: "text.alignleft").font(.system(size: 10)).foregroundStyle(theme.inkDimC)
                 }
+                if store.isPlanned(task) {
+                    Image(systemName: "sun.max.fill").font(.system(size: 10))
+                        .foregroundStyle(Color(hex: theme.accents["yellow"] ?? theme.accent))
+                        .help("On your Today list")
+                }
                 Spacer(minLength: 6)
+                if hover && task.status != .done {
+                    let planned = store.isPlanned(task)
+                    Button { store.plan(task.id, !planned) } label: {
+                        Image(systemName: planned ? "sun.max.fill" : "sun.max").font(.system(size: 11))
+                    }
+                    .buttonStyle(GhostButtonStyle(theme: theme))
+                    .foregroundStyle(planned ? Color(hex: theme.accents["yellow"] ?? theme.accent) : theme.inkDimC)
+                    .help(planned ? "Remove from Today" : "Add to Today")
+                }
                 if hover && task.status != .done && !active {
                     Button { store.activate(task.id) } label: {
                         Label("Work on", systemImage: "play.fill").font(ui(11))
@@ -695,6 +741,7 @@ struct TaskMenu: View {
         let active = store.activeID == task.id
         if task.status != .done {
             Button(active ? "Stop Working on This" : "Work on This Now") { store.activate(active ? nil : task.id) }
+            Button(store.isPlanned(task) ? "Remove from Today" : "Add to Today") { store.plan(task.id, !store.isPlanned(task)) }
             Divider()
         }
         ForEach(TaskStatus.allCases.filter { $0 != task.status }) { s in
@@ -837,9 +884,15 @@ struct TaskCard: View {
                 }
                 .padding(.leading, 23)
             }
-            if subject != nil || task.due != nil || active || task.pomodoros > 0 {
+            if subject != nil || task.due != nil || active || task.pomodoros > 0 || store.isPlanned(task) {
                 FlowRow(spacing: 5) {
                     if active { Pill(text: "Active", color: theme.accentC, theme: theme) }
+                    if store.isPlanned(task) {
+                        Image(systemName: "sun.max.fill").font(.system(size: 10))
+                            .foregroundStyle(Color(hex: theme.accents["yellow"] ?? theme.accent))
+                            .padding(.vertical, 3)
+                            .help("On your Today list")
+                    }
                     if let s = subject { Pill(text: s.name, color: theme.subjectColor(s), theme: theme) }
                     if let d = task.due, task.status != .done {
                         HStack(spacing: 4) {
@@ -971,6 +1024,20 @@ struct TaskDetailView: View {
                                         .frame(width: 160)
                                     Text("\(c.done)/\(c.total)").font(ui(12)).foregroundStyle(theme.inkDimC)
                                 }
+                            }
+                        }
+                        if t.status != .done {
+                            property("sun.max", "Today") {
+                                let planned = t.planned.map { TaskStore.day($0) <= TaskStore.today } ?? false
+                                Button {
+                                    t.planned = planned ? nil : TaskStore.today
+                                } label: {
+                                    Text(planned ? "On your Today list" : "Add to Today")
+                                        .font(ui(13))
+                                        .foregroundStyle(planned ? Color(hex: theme.accents["yellow"] ?? theme.accent) : theme.inkDimC)
+                                }
+                                .buttonStyle(GhostButtonStyle(theme: theme))
+                                .padding(.leading, -6)
                             }
                         }
                         property("timer", "Focus") {
